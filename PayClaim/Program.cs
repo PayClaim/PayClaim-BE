@@ -33,11 +33,23 @@ try
             options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
         });
 
+    var allowedOrigins = builder.Configuration
+        .GetSection("Cors:AllowedOrigins")
+        .Get<string[]>()?
+        .Where(o => !string.IsNullOrWhiteSpace(o))
+        .Select(o => o.Trim().TrimEnd('/'))
+        .ToArray();
+
+    if (allowedOrigins is null || allowedOrigins.Length == 0)
+    {
+        allowedOrigins = ["http://localhost:3000"];
+    }
+
     builder.Services.AddCors(options =>
     {
-        options.AddPolicy("AllowAll", policy =>
+        options.AddPolicy("FrontendOnly", policy =>
         {
-            policy.AllowAnyOrigin()
+            policy.WithOrigins(allowedOrigins)
                   .AllowAnyMethod()
                   .AllowAnyHeader()
                   .SetPreflightMaxAge(TimeSpan.FromHours(1));
@@ -153,15 +165,21 @@ try
 
     app.UseExceptionHandler();
     app.UseHttpsRedirection();
-    app.UseCors("AllowAll");
+    app.UseCors("FrontendOnly");
 
     app.UseStaticFiles(new StaticFileOptions
     {
         OnPrepareResponse = ctx =>
         {
-            ctx.Context.Response.Headers.Append("Access-Control-Allow-Origin", "*");
-            ctx.Context.Response.Headers.Append("Access-Control-Allow-Headers", "*");
-            ctx.Context.Response.Headers.Append("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
+            var origin = ctx.Context.Request.Headers.Origin.ToString().TrimEnd('/');
+            if (!string.IsNullOrEmpty(origin) &&
+                allowedOrigins.Contains(origin, StringComparer.OrdinalIgnoreCase))
+            {
+                ctx.Context.Response.Headers.Append("Access-Control-Allow-Origin", origin);
+                ctx.Context.Response.Headers.Append("Vary", "Origin");
+                ctx.Context.Response.Headers.Append("Access-Control-Allow-Headers", "*");
+                ctx.Context.Response.Headers.Append("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
+            }
         }
     });
 
